@@ -11,6 +11,7 @@
 		countWords,
 		currentBlock,
 		progressAt,
+		READ_THROUGH,
 		SAVE_EVERY_MS,
 		STARTED,
 		TOP_PX
@@ -109,8 +110,9 @@
 			const atEnd = list[list.length - 1].getBoundingClientRect().bottom <= window.innerHeight;
 			progress = atEnd ? 1 : progressAt(words, block);
 			if (!keep || finished) return;
-			if (atEnd) {
-				// Read to the end: it's no longer in progress (scrolling back up won't undo that).
+			if (atEnd || progress >= READ_THROUGH) {
+				// Read (near enough) to the end: it's no longer in progress, and scrolling
+				// back up won't undo that.
 				finished = true;
 				pending = null;
 				clearTimeout(timer);

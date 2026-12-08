@@ -16,6 +16,9 @@ export function articleBlocks(root: HTMLElement): HTMLElement[] {
 	return found.length ? found : [root];
 }
 
+/** Read this far in and it counts as read (see READ_THROUGH in core's places.ts). */
+export const READ_THROUGH = 0.9;
+
 /** Read this far in before it counts as in progress (a glance at the top doesn't). */
 export const STARTED = 0.05;
 

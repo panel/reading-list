@@ -110,8 +110,9 @@ the UI, including buttons, swipe hints and shortcuts.
   quotes, then an end mark.
 - After the article: a "Read the original" button, a **Your notes** box
   (saved with the link, searchable), and **Up next**.
-- A sticky bottom bar: ☆ / Copy link / Next →. Next opens the top of the
-  inbox, whether that's a post or a shared link.
+- A sticky bottom bar: ☆ / Copy link / **Back to <list>**. It returns to the
+  list the post was opened from (the inbox with its filters and order, the
+  Library, Search…), not to another article; Up next is there for that.
 - ☆ opens a note-and-tags editor after the article, so a reference can say
   why it's worth keeping. Once starred, the note shows there with Edit.
 - A shared link that is also a post in a feed you follow reads the same way,
@@ -143,7 +144,8 @@ Keys in the post reader: `S` star, `J`/`E` next, `O` original.
   14 days after Done, with "Make a readable copy".
 - A prominent "Open on <site> ↗" button, then the note, the notes box, Up
   next, and a bottom bar: ☆ / Copy link / **Done**. Done archives the link and
-  opens the top of the inbox. Keys: `E` done, `S` star, `J` next, `O` open.
+  returns to the list it was opened from. Keys: `E` done, `S` star, `J` Up next,
+  `O` open. In the post reader `E` goes back to the list.
 - Copies keep text and structure; images still load from the original site.
 
 **Desktop:** the inbox is a single centered column. The top nav has Inbox

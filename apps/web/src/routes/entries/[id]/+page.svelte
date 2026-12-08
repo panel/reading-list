@@ -11,7 +11,8 @@
 	import LinkImage from '$lib/components/LinkImage.svelte';
 	import ReadAloud from '$lib/components/ReadAloud.svelte';
 	import ReadingPlace from '$lib/components/ReadingPlace.svelte';
-	import { percent, STARTED } from '$lib/place';
+	import { useListReturn } from '$lib/list-return.svelte';
+	import { percent, READ_THROUGH, STARTED } from '$lib/place';
 	import { hostname, relativeDay } from '$lib/format';
 	import { toast } from '$lib/toast.svelte';
 
@@ -34,7 +35,9 @@
 	/** How far into the article you are, for the progress line. */
 	let progress = $state(0);
 	// Partway into a long read, moving on leaves it in progress: say so.
-	const partway = $derived(data.long && progress >= STARTED && progress < 1);
+	const partway = $derived(data.long && progress >= STARTED && progress < READ_THROUGH);
+	/** The list this was opened from: moving on goes back there, not to another post. */
+	const list = useListReturn();
 	let noteForm = $state<HTMLFormElement>();
 
 	// Lift toasts above this page's fixed action bar.
@@ -72,7 +75,8 @@
 		if (ignoreShortcut(event)) return;
 		const key = event.key.toLowerCase();
 		if (key === 's') starForm?.requestSubmit();
-		else if (key === 'j' || key === 'e') goto(nextHref);
+		else if (key === 'e') list.go();
+		else if (key === 'j' && data.next) goto(nextHref);
 		else if (key === 'o' && original) window.open(original, '_blank', 'noopener,noreferrer');
 		else return;
 		event.preventDefault();
@@ -110,8 +114,10 @@
 	{/if}
 
 	<div class="mx-auto max-w-[44rem] px-5.5">
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- a path remembered from the list -->
 		<a
-			href={resolve('/')}
+			href={list.href}
+			onclick={list.go}
 			class="mt-3 -ml-1 flex h-11 w-fit items-center gap-1.5 kicker text-ink-2 hover:text-ink"
 		>
 			<svg
@@ -125,8 +131,9 @@
 				stroke-linejoin="round"
 				aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg
 			>
-			Inbox
+			{list.name}
 		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 
 		<header class="flex flex-col gap-3 pt-3">
 			<div class="kicker text-accent">
@@ -397,10 +404,14 @@
 				/></svg
 			>
 		</button>
+		<!-- Back to the list it came from; a long read partway keeps its place for later. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- a path remembered from the list -->
 		<a
-			href={nextHref}
+			href={list.href}
+			onclick={list.go}
 			class="flex h-12.5 flex-1 items-center justify-center rounded-md bg-ink font-ui text-[0.9375rem] font-bold text-paper hover:bg-accent-strong"
-			>{partway ? 'Finish later →' : data.next ? 'Next →' : 'Back to inbox'}</a
+			>{partway ? 'Finish later' : `Back to ${list.name}`}</a
 		>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</div>
 </div>

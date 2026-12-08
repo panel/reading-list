@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { readingPlaces, type Db } from './db';
 import { stripTags } from './feeds/parse';
 
@@ -34,6 +34,13 @@ export const entryWords = (content: string | null | undefined, summary?: string 
 
 /** A place is forgotten (and its post can be pruned) after this many days untouched. */
 export const PLACE_KEEP_DAYS = 60;
+
+/**
+ * Read this share of a long read's words and it counts as read: the last
+ * stretch is usually comments, footers or a sign-off, and nobody scrolls the
+ * last line into view, so waiting for the very end left reads stuck partway.
+ */
+export const READ_THROUGH = 0.9;
 
 export type PlaceKind = 'post' | 'link';
 
@@ -74,7 +81,8 @@ export async function getPlace(
 		.from(readingPlaces)
 		.where(own(userId, kind, id))
 		.limit(1);
-	return row ?? null;
+	// Read near enough to the end (saved before that counted): it's finished.
+	return row && row.progress < READ_THROUGH ? row : null;
 }
 
 export async function savePlace(
@@ -99,12 +107,12 @@ export async function clearPlace(db: Db, userId: string, kind: PlaceKind, id: st
 	await db.delete(readingPlaces).where(own(userId, kind, id));
 }
 
-/** The user's places, most recently read first. */
+/** The user's places (reads still in progress), most recently read first. */
 export function listPlaces(db: Db, userId: string, limit = 50) {
 	return db
 		.select()
 		.from(readingPlaces)
-		.where(eq(readingPlaces.userId, userId))
+		.where(and(eq(readingPlaces.userId, userId), lt(readingPlaces.progress, READ_THROUGH)))
 		.orderBy(desc(readingPlaces.updatedAt))
 		.limit(limit);
 }

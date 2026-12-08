@@ -87,9 +87,8 @@ export {
 export { DEFAULT_TEXT_MODEL, generateJson, textNeurons } from './ai/text';
 export { stubAi } from './ai/stub';
 export {
-	HALF_LIFE_DAYS,
 	KEEP_CANDIDATE,
-	likelyScore,
+	compareLikely,
 	predictionsFor,
 	scorecard,
 	type Bucket,
@@ -111,6 +110,7 @@ export {
 	PLACE_KEEP_DAYS,
 	prunePlaces,
 	readingMinutes,
+	READ_THROUGH,
 	savePlace,
 	WORDS_PER_MINUTE,
 	type Place,

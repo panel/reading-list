@@ -9,7 +9,8 @@
 	import LinkImage from '$lib/components/LinkImage.svelte';
 	import ReadAloud from '$lib/components/ReadAloud.svelte';
 	import ReadingPlace from '$lib/components/ReadingPlace.svelte';
-	import { percent, STARTED } from '$lib/place';
+	import { useListReturn } from '$lib/list-return.svelte';
+	import { percent, READ_THROUGH, STARTED } from '$lib/place';
 	import { displayTitle, hostname, relativeDay, siteLabel, wantsDropCap } from '$lib/format';
 	import { ignoreShortcut } from '$lib/keys';
 	import { citeLink, postAction } from '$lib/signals';
@@ -35,8 +36,10 @@
 	let progress = $state(0);
 	// Partway into a long read: offer to leave it in progress and move on.
 	const partway = $derived(
-		Boolean(data.reader?.long) && !archived && progress >= STARTED && progress < 1
+		Boolean(data.reader?.long) && !archived && progress >= STARTED && progress < READ_THROUGH
 	);
+	/** The list this was opened from: Done and Finish later go back there, not to another article. */
+	const list = useListReturn();
 
 	// Opening the link page records the open, unless it's the page you land on
 	// right after saving it. Reading the post here also counts as opening it in
@@ -96,11 +99,10 @@
 				: resolve('/links/[id]', { id: data.next.id })
 	);
 
-	/** Done: offer Undo, then move on to the top of the inbox. */
+	/** Done: offer Undo, then go back to the list it was opened from. */
 	const triage: SubmitFunction = () => {
 		busy = true;
 		const title = displayTitle(link);
-		const next = nextHref;
 		return async ({ result, update }) => {
 			busy = false;
 			if (result.type !== 'success' || !result.data?.undo) return update();
@@ -108,7 +110,7 @@
 				message: `Done · ${title}`,
 				undo: undoQueueChange(resolve('/links/[id]', { id: link.id }), result.data.undo)
 			});
-			await goto(next, { invalidateAll: true });
+			list.go();
 		};
 	};
 
@@ -158,8 +160,10 @@
 		: 'max-w-xl'}"
 >
 	<div class="flex items-center justify-between">
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- a path remembered from the list -->
 		<a
-			href={resolve(archived ? '/archive' : '/')}
+			href={list.href}
+			onclick={list.go}
 			class="-ml-1 flex h-11 w-fit items-center gap-1.5 kicker text-ink-2 hover:text-ink"
 		>
 			<svg
@@ -173,8 +177,9 @@
 				stroke-linejoin="round"
 				aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg
 			>
-			{archived ? 'Archive' : 'Inbox'}
+			{list.name}
 		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		<p class="hidden font-ui text-[0.8125rem] text-ink-3 lg:block">
 			<kbd>E</kbd> done · <kbd>S</kbd> star · <kbd>J</kbd> next · <kbd>O</kbd> open
 		</p>
@@ -448,9 +453,7 @@
 			class="mt-4 flex flex-col gap-3 border-t border-rule pt-3.5"
 			aria-labelledby="next-heading"
 		>
-			<h2 id="next-heading" class="kicker text-ink-2">
-				Up next{#if !archived}<span class="text-ink-3"> · Done takes you here</span>{/if}
-			</h2>
+			<h2 id="next-heading" class="kicker text-ink-2">Up next</h2>
 			<a href={nextHref} class="group flex gap-3.5">
 				<div class="flex min-w-0 flex-1 flex-col gap-1.5">
 					<span class="kicker text-[0.6875rem] text-accent"
@@ -555,12 +558,15 @@
 			</form>
 		{:else}
 			{#if partway}
-				<!-- Your place is saved as you read; this just moves on. -->
+				<!-- Your place is saved as you read; this just goes back to the list. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- a path remembered from the list -->
 				<a
-					href={nextHref}
+					href={list.href}
+					onclick={list.go}
 					class="{barButton} flex-1 border-rule-strong bg-paper text-ink hover:border-ink"
 					>Finish later</a
 				>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/if}
 			<form method="POST" use:enhance={triage} class="flex flex-1">
 				<button

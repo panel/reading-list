@@ -361,6 +361,8 @@ pipeline.
   is archived, with Undo), swipe right is **☆ Star**. Later and the one-card queue view are
   gone: leaving something unread already means "later".
 - Readers: Next (and Done on a shared link) goes to the top of the inbox, post or link.
+  (Since changed: both return to the list the article was opened from; see "Reader
+  feedback" below.)
   Posts read in the app as before; shared links keep their preview page.
 - The nav badge counts unread posts plus shared links. `/feeds` redirects to `/`.
   Mobile tabs: Inbox / Library / Save / Archive / Settings.
@@ -609,8 +611,9 @@ categories.
 - **Status (12e): built**, turned on now rather than after a fixed wait, with a
   scorecard to judge it by. `packages/core/src/ai/predictions.ts`:
   - **Likely reads** (`?sort=likely`, a Newest / Likely reads switch above the inbox;
-    chips keep the order): unread items ranked by `p_open × 0.5^(age in days / 3)`,
-    unscored ones as 0.5; read posts stay below. Rows show "N% likely". Newest stays
+    chips keep the order): unread items ranked by `p_open`, highest first (newest first
+    among equals), unscored ones after them; read posts stay below. (It first used
+    `p_open × 0.5^(age in days / 3)`, which read as barely different from Newest.) Rows show "N% likely". Newest stays
     the default.
   - **Library candidate**: an unstarred item with `p_keep ≥ 0.5` is marked on its row,
     and its reader (post or link) offers "☆ Star it".
@@ -683,7 +686,7 @@ hand.
   hide or leave the page), as a block index plus the share of words read, so it lands on
   the same paragraph on another screen size. Opening it again scrolls you back there,
   with a "Back where you left off · Start over" toast; back/forward keeps the browser's
-  own position. Reading to the end clears it. A thin line on the action bar shows how
+  own position. Reading 90% of the words (or to the end) clears it. A thin line on the action bar shows how
   far you are, and partway in the bar offers **Finish later** (the post's Next; a new
   button beside Done on a shared link). Logic: `lib/place.ts`,
   `lib/components/ReadingPlace.svelte`, `packages/core/src/places.ts`.
@@ -731,6 +734,20 @@ hand.
   from a paragraph into a numbered list saved with its numbers and a note, part of a
   bullet saved without one, both marked again after a reload, note edited, one deleted,
   and both listed on the Highlights page.
+
+### Reader feedback (December)
+- **Back to the list:** the post reader's Next and a shared link's Done (and Finish later)
+  went on to the top of the inbox, which was rarely the article wanted. They now return to
+  the list the article was opened from, with its filters and order: the inbox, Library,
+  Search, Archive, Highlights or the reading digest (`lib/back.ts`,
+  `lib/list-return.svelte.ts`). Straight from the list it's a step back in history, so the
+  list keeps its scroll position; after Up next or a reload it reopens the remembered list.
+  The bar says where it goes ("Back to Inbox"). `E` goes back; `J` still opens Up next.
+- **Partial reads:** a long read counts as read once you're 90% through its words
+  (`READ_THROUGH`), not only when its last line is on screen; reads already saved past
+  that drop off Continue reading.
+- **Likely reads** ranks by the chance shown on each row, highest first, with no freshness
+  decay.
 
 ### Later / optional slices (pick by appetite)
 - **Snapshot images:** copy starred links' images to R2 so dead images don't break

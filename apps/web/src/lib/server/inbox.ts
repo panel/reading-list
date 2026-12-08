@@ -4,7 +4,7 @@ import { displayTitle, siteLabel } from '$lib/format';
 import {
 	categoriesFor,
 	KEEP_CANDIDATE,
-	likelyScore,
+	compareLikely,
 	listPlaces,
 	predictionsFor,
 	readingMinutes,
@@ -65,7 +65,7 @@ export type InboxFilter = {
 	length?: ReadLength | null;
 };
 
-/** Newest first, or "Likely reads": by the chance of opening, favouring newer items. */
+/** Newest first, or "Likely reads": by the chance of opening, highest first. */
 export type InboxSort = 'newest' | 'likely';
 
 export const SHARED = 'shared';
@@ -194,10 +194,8 @@ export async function getInbox(
 		item.progress = progress.get(key) ?? null;
 	});
 	if (sort === 'likely') {
-		// Unread first as always; within them, the likeliest reads (newer ones favoured).
-		const now = Date.now();
-		const rank = (i: InboxItem) => (i.read ? -1 : likelyScore(i.pOpen, i.date, now));
-		items.sort((a, b) => rank(b) - rank(a));
+		// Unread first as always; within each, the likeliest reads first.
+		items.sort((a, b) => Number(a.read) - Number(b.read) || compareLikely(a, b));
 	}
 	return {
 		items,

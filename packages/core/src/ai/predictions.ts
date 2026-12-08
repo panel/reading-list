@@ -10,10 +10,6 @@ import { SCORE_MODEL } from './score';
 
 /** Items scored at least this likely to be starred are marked as Library candidates. */
 export const KEEP_CANDIDATE = 0.5;
-/** "Likely reads" halves an item's score every this many days, so new things still rise. */
-export const HALF_LIFE_DAYS = 3;
-/** What an item without a prediction yet is ranked as. */
-const UNSCORED = 0.5;
 
 export interface Scores {
 	pOpen: number | null;
@@ -50,10 +46,17 @@ export async function predictionsFor(
 	return out;
 }
 
-/** The "Likely reads" score: the chance of opening it, halved every HALF_LIFE_DAYS of age. */
-export function likelyScore(pOpen: number | null, date: Date, now = Date.now()): number {
-	const ageDays = Math.max(0, now - date.getTime()) / 86_400_000;
-	return (pOpen ?? UNSCORED) * 0.5 ** (ageDays / HALF_LIFE_DAYS);
+/**
+ * "Likely reads" order: by the chance of opening it, highest first, exactly
+ * as the rows show it ("90% likely" above "58% likely"), newest first among
+ * equals. Items not scored yet come after the scored ones, newest first.
+ */
+export function compareLikely(
+	a: { pOpen: number | null; date: Date },
+	b: { pOpen: number | null; date: Date }
+): number {
+	const score = (p: number | null) => p ?? -1;
+	return score(b.pOpen) - score(a.pOpen) || b.date.getTime() - a.date.getTime();
 }
 
 export interface Bucket {

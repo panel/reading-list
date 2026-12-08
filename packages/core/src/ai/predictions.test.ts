@@ -1,21 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { likelyScore, scorecardFrom } from './predictions';
+import { compareLikely, scorecardFrom } from './predictions';
 
-describe('likelyScore', () => {
+describe('compareLikely', () => {
 	const now = Date.parse('2026-10-08T12:00:00Z');
 	const daysAgo = (d: number) => new Date(now - d * 86_400_000);
+	const order = (items: { id: string; pOpen: number | null; date: Date }[]) =>
+		[...items].sort(compareLikely).map((i) => i.id);
 
-	it('halves every three days', () => {
-		expect(likelyScore(0.8, daysAgo(0), now)).toBeCloseTo(0.8);
-		expect(likelyScore(0.8, daysAgo(3), now)).toBeCloseTo(0.4);
+	it('ranks by the chance shown, however old', () => {
+		expect(
+			order([
+				{ id: '58%, today', pOpen: 0.58, date: daysAgo(0) },
+				{ id: '90%, a week old', pOpen: 0.9, date: daysAgo(7) }
+			])
+		).toEqual(['90%, a week old', '58%, today']);
 	});
 
-	it('ranks an unscored item as a coin flip', () => {
-		expect(likelyScore(null, daysAgo(0), now)).toBeCloseTo(0.5);
-	});
-
-	it('lets a fresh likely read beat an old sure one', () => {
-		expect(likelyScore(0.7, daysAgo(0), now)).toBeGreaterThan(likelyScore(0.95, daysAgo(4), now));
+	it('puts the newer first among equals, and unscored items last', () => {
+		expect(
+			order([
+				{ id: 'unscored, today', pOpen: null, date: daysAgo(0) },
+				{ id: '40%, old', pOpen: 0.4, date: daysAgo(5) },
+				{ id: '40%, new', pOpen: 0.4, date: daysAgo(1) },
+				{ id: '0%', pOpen: 0, date: daysAgo(0) }
+			])
+		).toEqual(['40%, new', '40%, old', '0%', 'unscored, today']);
 	});
 });
 
