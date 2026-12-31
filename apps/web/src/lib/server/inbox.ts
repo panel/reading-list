@@ -1,5 +1,5 @@
 import { and, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { links, type Db, type Link } from '@reading-list/core/db';
+import { activity, apiTokens, links, type Db, type Link } from '@reading-list/core/db';
 import { displayTitle, siteLabel } from '$lib/format';
 import {
 	categoriesFor,
@@ -8,6 +8,7 @@ import {
 	listPlaces,
 	predictionsFor,
 	readingMinutes,
+	SCORE_MODEL,
 	type ReadLength
 } from '@reading-list/core';
 import {
@@ -51,6 +52,8 @@ export type InboxItem = {
 	minutes: number | null;
 	/** How far you've read, if you left it partway (a reading place). */
 	progress: number | null;
+	/** The agent that saved a shared link (its token's name), or null. */
+	via: string | null;
 };
 
 /**
@@ -102,7 +105,8 @@ function postItem(entry: InboxEntry): InboxItem {
 		pKeep: null,
 		candidate: false,
 		minutes: minutesOf(entry.words),
-		progress: null
+		progress: null,
+		via: null
 	};
 }
 
@@ -124,7 +128,9 @@ function sharedItem({ link, words }: { link: Link; words: number | null }): Inbo
 		pKeep: null,
 		candidate: false,
 		minutes: minutesOf(words),
-		progress: null
+		progress: null,
+		// The saving token's id until getInbox swaps in the agent's name.
+		via: link.savedBy
 	};
 }
 
@@ -166,8 +172,10 @@ export async function getInbox(
 		listPlaces(db, userId)
 	]);
 	const progress = new Map(places.map((p) => [`${p.itemKind}:${p.itemId}`, p.progress]));
-	const continuing = wantContinuing ? await inProgress(db, userId, places) : [];
-	const shelved = new Set(continuing.map((i) => `${i.kind}:${i.id}`));
+	const [continuing, shelf] = wantContinuing
+		? await Promise.all([inProgress(db, userId, places), dontMiss(db, userId)])
+		: [[], []];
+	const shelved = new Set([...continuing, ...shelf].map((i) => `${i.kind}:${i.id}`));
 
 	const postItems = (posts?.entries ?? []).map(postItem);
 	const items = [
@@ -176,14 +184,15 @@ export async function getInbox(
 	]
 		.filter((i) => !shelved.has(`${i.kind}:${i.id}`))
 		.slice(0, limit);
-	const listed = [...continuing, ...items];
+	const listed = [...continuing, ...shelf, ...items];
 	const refs = listed.map((i) => ({
 		kind: i.kind === 'post' ? ('post' as const) : ('link' as const),
 		id: i.id
 	}));
-	const [placed, scores] = await Promise.all([
+	const [placed, scores, saverNames] = await Promise.all([
 		categoriesFor(db, userId, refs),
-		predictionsFor(db, userId, refs)
+		predictionsFor(db, userId, refs),
+		listed.some((i) => i.kind === 'shared') ? agentSavers(db, userId) : new Map<string, string>()
 	]);
 	listed.forEach((item, i) => {
 		const key = `${refs[i].kind}:${item.id}`;
@@ -192,6 +201,7 @@ export async function getInbox(
 		item.pKeep = scores.get(key)?.pKeep ?? null;
 		item.candidate = !item.starred && (item.pKeep ?? 0) >= KEEP_CANDIDATE;
 		item.progress = progress.get(key) ?? null;
+		if (item.kind === 'shared') item.via = item.via ? (saverNames.get(item.via) ?? null) : null;
 	});
 	if (sort === 'likely') {
 		// Unread first as always; within each, the likeliest reads first.
@@ -200,6 +210,7 @@ export async function getInbox(
 	return {
 		items,
 		continuing,
+		shelf,
 		unread: (posts?.unread ?? 0) + (wantShared ? shared.length : 0),
 		shared: sharedTotal
 	};
@@ -264,3 +275,97 @@ export async function inboxCount(db: Db, userId: string): Promise<number> {
 	]);
 	return posts + n;
 }
+
+/** Shared links show on the Don't-miss shelf only once they're likely keepers... */
+export const SHELF_MIN_KEEP = 0.35;
+/** ...have been in the inbox this long (so the newest don't jump the queue)... */
+export const SHELF_MIN_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+/** ...and you haven't passed them over twice, or seen them on this many visits. */
+export const SHELF_MAX_PASSES = 2;
+export const SHELF_MAX_VISITS = 5;
+export const SHELF_SIZE = 3;
+
+/**
+ * The Don't-miss shelf: up to three unread items you'd likely star, at least
+ * two days in the inbox, that you haven't passed over twice. Never-seen items
+ * qualify (buried isn't rejected); one that sat on screen for five visits
+ * without being opened drops off, so the shelf rotates. Done on a shelf row
+ * ("Not for me") is the usual Done.
+ */
+async function dontMiss(db: Db, userId: string, now = Date.now()): Promise<InboxItem[]> {
+	const cutoff = now - SHELF_MIN_AGE_MS;
+	const rows = await db.all<{ kind: 'post' | 'link'; item_id: string }>(sql`
+		select kind, item_id from (
+			select 'post' as kind, fe.id as item_id, p.p_keep as p_keep
+			from feed_entries fe
+			join subscriptions s on s.feed_id = fe.feed_id and s.user_id = ${userId}
+			join predictions p on p.user_id = s.user_id and p.item_kind = 'post'
+				and p.item_id = fe.id and p.model = ${SCORE_MODEL} and p.error is null
+			left join entry_state es on es.entry_id = fe.id and es.user_id = s.user_id
+			where es.read_at is null and es.dismissed_at is null and es.opened_at is null
+				and fe.created_at <= ${cutoff}
+				and not exists (select 1 from links k where k.user_id = s.user_id
+					and k.source_entry_id = fe.id and k.is_reference = 1)
+			union all
+			select 'link', l.id, p.p_keep
+			from links l
+			join predictions p on p.user_id = l.user_id and p.item_kind = 'link'
+				and p.item_id = l.id and p.model = ${SCORE_MODEL} and p.error is null
+			where l.user_id = ${userId} and l.status = 'queued' and l.is_reference = 0
+				and l.opened_at is null and l.queued_at <= ${cutoff}
+		) c
+		where c.p_keep >= ${SHELF_MIN_KEEP}
+			and (select count(*) from item_views v where v.user_id = ${userId}
+				and v.item_kind = c.kind and v.item_id = c.item_id and v.passed = 1) < ${SHELF_MAX_PASSES}
+			and (select count(*) from item_views v where v.user_id = ${userId}
+				and v.item_kind = c.kind and v.item_id = c.item_id) < ${SHELF_MAX_VISITS}
+		order by c.p_keep desc, c.item_id desc
+		limit ${SHELF_SIZE}`);
+	if (!rows.length) return [];
+	const ids = (kind: 'post' | 'link') => rows.filter((r) => r.kind === kind).map((r) => r.item_id);
+	const [posts, shared] = await Promise.all([
+		entriesByIds(db, userId, ids('post')),
+		ids('link').length
+			? db
+					.select(sharedFields)
+					.from(links)
+					.where(and(sharedWhere(userId), inArray(links.id, ids('link'))))
+			: []
+	]);
+	const found = new Map<string, InboxItem>([
+		...posts.map((e) => [`post:${e.id}`, postItem(e)] as const),
+		...shared.map((l) => [`link:${l.link.id}`, sharedItem(l)] as const)
+	]);
+	return rows
+		.map((r) => found.get(`${r.kind}:${r.item_id}`))
+		.filter((i): i is InboxItem => Boolean(i));
+}
+
+/**
+ * Names of the agents that saved links, by token id. A token with only
+ * `links:write` is the iPhone Shortcut (you sharing a link), so it's left out.
+ * A revoked token keeps the name the activity log recorded.
+ */
+async function agentSavers(db: Db, userId: string): Promise<Map<string, string>> {
+	const [tokens, logged] = await Promise.all([
+		db
+			.select({ id: apiTokens.id, name: apiTokens.name, scopes: apiTokens.scopes })
+			.from(apiTokens)
+			.where(eq(apiTokens.userId, userId)),
+		db
+			.selectDistinct({ id: activity.tokenId, name: activity.actor })
+			.from(activity)
+			.where(and(eq(activity.userId, userId), eq(activity.action, 'link.save')))
+	]);
+	const out = new Map<string, string>();
+	for (const t of logged) if (t.id) out.set(t.id, t.name);
+	for (const t of tokens) {
+		if (isShortcutToken(t.scopes)) out.delete(t.id);
+		else out.set(t.id, t.name);
+	}
+	return out;
+}
+
+/** The Shortcut preset: saving links and nothing else. */
+export const isShortcutToken = (scopes: string) =>
+	scopes.trim().split(/\s+/).sort().join(' ') === 'links:write';

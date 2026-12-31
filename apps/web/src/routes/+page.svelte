@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { swipe } from '$lib/actions/swipe';
@@ -8,6 +10,7 @@
 	import { minutesLeft, percent } from '$lib/place';
 	import { toast, undoQueueChange } from '$lib/toast.svelte';
 	import type { InboxItem } from '$lib/server/inbox';
+	import { createViewTracker } from '$lib/views';
 
 	let { data } = $props();
 	let refreshing = $state(false);
@@ -20,6 +23,16 @@
 			? resolve('/entries/[id]', { id: item.id })
 			: resolve('/links/[id]', { id: item.id });
 	const keyFor = (item: InboxItem) => `${item.kind}:${item.id}`;
+
+	// What's on screen and what you pass over (lib/views.ts): the shelf and the
+	// list, top to bottom. Continue reading isn't judged.
+	const views = createViewTracker(resolve('/inbox/views'));
+	const viewKey = (item: InboxItem) => `${item.kind === 'post' ? 'post' : 'link'}:${item.id}`;
+	const viewOrder = $derived([...data.inbox.shelf, ...data.inbox.items].map(viewKey));
+	const readKeys = $derived(new Set(data.inbox.items.filter((i) => i.read).map(viewKey)));
+	const acted = (item: InboxItem) => views.acted(viewOrder, viewKey(item), readKeys);
+	beforeNavigate(() => views.flush());
+	onDestroy(() => views.destroy());
 
 	// Per-row swipe state: the card element, its action form, and the drag offset.
 	const rows: Record<string, HTMLElement> = $state({});
@@ -47,6 +60,7 @@
 		({ submitter }) => {
 			const kind = submitter?.getAttribute('value');
 			const key = keyFor(item);
+			acted(item);
 			return async ({ result, update }) => {
 				await update();
 				drag = null;
@@ -303,6 +317,51 @@
 		</div>
 	{/if}
 
+	{#if data.inbox.shelf.length}
+		<!-- Likely keepers that have waited two days or more and you haven't passed over twice. -->
+		<section
+			aria-labelledby="shelf-heading"
+			class="mt-2 mb-1 rounded-md border border-accent/40 px-4 pt-3 pb-1"
+		>
+			<h2 id="shelf-heading" class="kicker text-[0.6875rem] text-accent">Don’t miss</h2>
+			<ul>
+				{#each data.inbox.shelf as item (keyFor(item))}
+					{@const base = hrefFor(item)}
+					<li
+						class="flex items-start gap-3 border-b border-rule last:border-b-0"
+						use:views.track={viewKey(item)}
+					>
+						<a
+							href={base}
+							class="group flex min-w-0 flex-1 flex-col gap-1 py-3"
+							onclick={() => acted(item)}
+						>
+							<span class="kicker text-[0.6875rem] text-ink-2">
+								{#if item.kind === 'shared'}Shared{item.via ? ` via ${item.via}` : ''} ·{/if}
+								{item.source} · {relativeDay(item.date)}{item.minutes
+									? ` · ${item.minutes} min`
+									: ''}
+							</span>
+							<span
+								class="line-clamp-2 headline text-[1.1875rem] leading-[1.15] group-hover:text-accent-strong"
+								>{item.title}</span
+							>
+						</a>
+						<form method="POST" use:enhance={rowAction(item)} class="shrink-0 py-3">
+							<input type="hidden" name="dismissed" value="true" />
+							<button
+								value="done"
+								formaction="{base}?/{item.kind === 'post' ? 'dismiss' : 'finish'}"
+								class="h-9 rounded-md border border-rule-strong px-3 font-ui text-[0.8125rem] font-bold text-ink-2 hover:border-ink hover:text-ink"
+								>Not for me</button
+							>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	{#if data.inbox.continuing.length}
 		<!-- Long reads left partway: your place is kept, so the rest of the inbox can wait or not. -->
 		<section aria-labelledby="continue-heading" class="mt-2 mb-1 rounded-md bg-sunk px-4 pt-3 pb-1">
@@ -374,7 +433,10 @@
 			{#each data.inbox.items as item (keyFor(item))}
 				{@const key = keyFor(item)}
 				{@const base = hrefFor(item)}
-				<li class="group/row relative overflow-hidden border-b border-rule">
+				<li
+					class="group/row relative overflow-hidden border-b border-rule"
+					use:views.track={viewKey(item)}
+				>
 					<div
 						aria-hidden="true"
 						class="pointer-events-none absolute inset-0 flex items-center justify-between px-1 kicker text-sm lg:hidden"
@@ -395,14 +457,21 @@
 						}}
 						class="relative bg-paper"
 					>
-						<a href={base} class="group flex gap-3.5 py-4" draggable="false">
+						<a
+							href={base}
+							class="group flex gap-3.5 py-4"
+							draggable="false"
+							onclick={() => acted(item)}
+						>
 							<div class="flex min-w-0 flex-1 flex-col gap-1.5" class:opacity-60={item.read}>
 								<span class="flex items-center gap-1.5 kicker text-[0.6875rem] text-accent">
 									{#if !item.read}<span
 											class="inline-block h-1.5 w-1.5 rounded-full bg-accent"
 											aria-label="Unread"
 										></span>{/if}
-									{#if item.kind === 'shared'}<span class="text-ink-2">Shared ·</span>{/if}
+									{#if item.kind === 'shared'}<span class="text-ink-2"
+											>Shared{item.via ? ` via ${item.via}` : ''} ·</span
+										>{/if}
 									{item.source} · {relativeDay(item.date)}
 									{#if item.minutes}<span class="text-ink-2">· {item.minutes} min</span>{/if}
 									{#if item.progress !== null}<span class="text-ink-2"

@@ -67,6 +67,7 @@ function toLink(r: Row): Link {
 		openedAt: date(r.opened_at),
 		citedAt: date(r.cited_at),
 		citeCount: Number(r.cite_count ?? 0),
+		savedBy: (r.saved_by as string) ?? null,
 		updatedAt: date(r.updated_at)!
 	};
 }

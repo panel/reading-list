@@ -55,6 +55,16 @@ describe('matchScore', () => {
 		});
 	});
 
+	it('carries a side-by-side test model', () => {
+		const url = scoreUrl('link', user, item, 'haiku-5.5-v2');
+		expect(matchScore(new Request(url, { method: 'POST' }))).toEqual({
+			kind: 'link',
+			userId: user,
+			itemId: item,
+			model: 'haiku-5.5-v2'
+		});
+	});
+
 	it.each([
 		new Request(scoreUrl('link', user, item)),
 		new Request(`https://fetcher.internal/score/feed/${user}/${item}`, { method: 'POST' }),

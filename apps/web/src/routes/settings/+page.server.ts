@@ -4,8 +4,11 @@ import {
 	CategoryError,
 	getCategorySettings,
 	listCategories,
+	modelComparison,
 	saveCategories,
-	scorecard
+	scorecard,
+	SCORE_MODEL,
+	SHADOW_MODELS
 } from '@reading-list/core';
 import { check, parseDraft, suggest } from '$lib/server/categories';
 import { ApiError, listActivity, undoActivity } from '$lib/server/agent';
@@ -14,15 +17,17 @@ import { PRESETS } from '$lib/tokens';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const [tokens, activity, categories, categorySettings, card] = await Promise.all([
+	const [tokens, activity, categories, categorySettings, card, comparison] = await Promise.all([
 		listTokens(locals.db, locals.user.id),
 		listActivity(locals.db, locals.user.id, 40),
 		listCategories(locals.db, locals.user.id),
 		getCategorySettings(locals.db, locals.user.id),
-		scorecard(locals.db, locals.user.id)
+		scorecard(locals.db, locals.user.id),
+		modelComparison(locals.db, locals.user.id, [SCORE_MODEL, ...Object.keys(SHADOW_MODELS)])
 	]);
 	return {
 		scorecard: card,
+		comparison,
 		categories,
 		includeLibrary: categorySettings.includeLibrary,
 		email: locals.user.email,

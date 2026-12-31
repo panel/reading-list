@@ -1,3 +1,5 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { eq } from 'drizzle-orm';
 import {
 	BudgetError,
@@ -13,9 +15,13 @@ import {
 	pruneArchives,
 	pruneEntries,
 	refreshFeed,
+	isShadowModel,
 	scoreCandidates,
 	scoreItem,
+	scoreShadow,
+	SHADOW_MODELS,
 	stubAi,
+	type ClaudeScorer,
 	suggestCategories,
 	usersWithCategories,
 	type AiRunner,
@@ -34,6 +40,7 @@ import {
 	MAX_ARCHIVES_PER_RUN,
 	MAX_CATEGORIZE_PER_RUN,
 	MAX_SCORES_PER_RUN,
+	MAX_SHADOW_PER_RUN,
 	pollUrl,
 	PRUNE_CRON,
 	scoreUrl
@@ -44,8 +51,85 @@ import {
  * remotely, so local runs without a Cloudflare login use the stub.
  */
 function aiRunner(env: Env): AiRunner {
-	if ((env as { AI_STUB?: string }).AI_STUB) return stubAi();
+	if ((env as Secrets).AI_STUB) return stubAi();
 	return { run: (model, input) => env.AI.run(model as never, input as never) };
+}
+
+type Secrets = { ANTHROPIC_API_KEY?: string; CLAUDE_DAILY_CALLS?: string; AI_STUB?: string };
+
+const SCORE_SCHEMA = {
+	type: 'object',
+	properties: {
+		open: { type: 'integer', description: 'Chance they open and read it, 0 to 100' },
+		keep: { type: 'integer', description: 'Chance they star it as a reference, 0 to 100' }
+	},
+	required: ['open', 'keep'],
+	additionalProperties: false
+} as const;
+
+/**
+ * Claude Haiku 5.5 for the side-by-side test, or null without an
+ * ANTHROPIC_API_KEY secret (the test then skips it). Low effort: it's a quick
+ * judgment, and the answer is two numbers.
+ */
+function claudeScorer(env: Env): ClaudeScorer | null {
+	const key = (env as Secrets).ANTHROPIC_API_KEY;
+	if (!key) return null;
+	const client = new Anthropic({ apiKey: key });
+	return async ({ system, user }) => {
+		const response = await client.messages.parse({
+			model: SHADOW_MODELS['haiku-5.5-v2'].model,
+			max_tokens: 2000,
+			system,
+			messages: [{ role: 'user', content: user }],
+			output_config: { effort: 'low', format: jsonSchemaOutputFormat(SCORE_SCHEMA) }
+		});
+		if (response.stop_reason !== 'end_turn' || !response.parsed_output) {
+			throw new Error(`No usable answer: ${response.stop_reason}`);
+		}
+		return {
+			pOpen: response.parsed_output.open,
+			pKeep: response.parsed_output.keep,
+			inputTokens: response.usage.input_tokens,
+			outputTokens: response.usage.output_tokens
+		};
+	};
+}
+
+/**
+ * The side-by-side test: one item for each test model per tick (the newest it
+ * hasn't scored), each in its own invocation through SELF.
+ */
+async function dispatchShadow(db: Db, env: Env, now: Date) {
+	const statuses: Record<string, number> = {};
+	const models = Object.keys(SHADOW_MODELS).filter(
+		(m) => m !== 'haiku-5.5-v2' || (env as Secrets).ANTHROPIC_API_KEY
+	);
+	const jobs = (
+		await Promise.all(
+			models.map(async (model) =>
+				(await scoreCandidates(db, 1, { model, now: now.getTime() })).map((c) => ({ c, model }))
+			)
+		)
+	)
+		.flat()
+		.slice(0, MAX_SHADOW_PER_RUN);
+	const outcomes = await Promise.allSettled(
+		jobs.map(async ({ c, model }) => {
+			const response = await env.SELF.fetch(scoreUrl(c.kind, c.userId, c.itemId, model), {
+				method: 'POST'
+			});
+			if (!response.ok) throw new Error(`score ${model} ${c.itemId}: returned ${response.status}`);
+			return (await response.json()) as { status: string };
+		})
+	);
+	jobs.forEach(({ model }, i) => {
+		const o = outcomes[i];
+		const status = `${model}:${o.status === 'fulfilled' ? o.value.status : 'error'}`;
+		statuses[status] = (statuses[status] ?? 0) + 1;
+		if (o.status === 'rejected') console.error(o.reason);
+	});
+	return statuses;
 }
 
 /** Sends users with uncategorized items to /categorize/:user, each in its own invocation. */
@@ -160,6 +244,11 @@ export default {
 		if (archives.archived) console.log(JSON.stringify(archives));
 		const scores = await dispatchScores(db, env, now);
 		if (Object.keys(scores).length) console.log(JSON.stringify({ scores }));
+		const shadow = await dispatchShadow(db, env, now).catch((err) => {
+			console.error(err);
+			return {};
+		});
+		if (Object.keys(shadow).length) console.log(JSON.stringify({ shadow }));
 		await dispatchCategorize(db, env, now).catch((err) => console.error(err));
 		const due = await dueFeeds(db, now);
 		if (due.length === 0) return;
@@ -194,6 +283,17 @@ export default {
 		if (categoryRequest)
 			return categoryJob(env, categoryRequest.job, categoryRequest.userId, request);
 		const score = matchScore(request);
+		if (score?.model) {
+			if (!isShadowModel(score.model)) return new Response('Unknown model', { status: 404 });
+			const result = await scoreShadow(getDb(env.DB), aiRunner(env), score, score.model, {
+				cap: dailyCap(env.AI_DAILY_NEURONS),
+				claude: claudeScorer(env),
+				claudeDailyCalls: Number((env as Secrets).CLAUDE_DAILY_CALLS) || 150
+			});
+			if (result.status === 'failed')
+				console.warn(`score ${score.model} ${score.itemId}: ${result.error}`);
+			return Response.json(result);
+		}
 		if (score) {
 			const result = await scoreItem(getDb(env.DB), aiRunner(env), score, {
 				cap: dailyCap(env.AI_DAILY_NEURONS)

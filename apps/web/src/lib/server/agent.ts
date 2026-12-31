@@ -366,7 +366,8 @@ export async function saveLinkOp(
 		result = await saveLink(ctx.db, ctx.user.id, {
 			url: input.url,
 			note: optionalString(input.note, 'note') || undefined,
-			tags: tagsInput(input.tags) || undefined
+			tags: tagsInput(input.tags) || undefined,
+			savedBy: ctx.token.id
 		});
 	} catch (err) {
 		if (err instanceof InvalidUrlError) throw new ApiError(400, err.message);

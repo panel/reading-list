@@ -6,9 +6,10 @@ import { feeds, subscriptions, type Db } from '@reading-list/core/db';
  * feed is one, so stay well under it. At ~100 feeds with 30 min–6 h intervals,
  * fewer than this come due in a 15-minute tick.
  */
-export const MAX_FEEDS_PER_TICK = 40;
+export const MAX_FEEDS_PER_TICK = 36;
 // (The cron also dispatches up to MAX_ARCHIVES_PER_RUN readable copies,
-// MAX_SCORES_PER_RUN predictions and MAX_CATEGORIZE_PER_RUN category runs: 49 in all.)
+// MAX_SCORES_PER_RUN predictions, MAX_SHADOW_PER_RUN side-by-side scores and
+// MAX_CATEGORIZE_PER_RUN category runs: 49 in all.)
 
 /** Feeds that someone follows and that are due for a check, most overdue first. */
 export function dueFeeds(db: Db, now: Date, limit = MAX_FEEDS_PER_TICK) {
@@ -67,16 +68,30 @@ export const MAX_SCORES_PER_RUN = 3;
 const ID = '[0-9A-Za-z]{1,40}';
 const SCORE_PATH = new RegExp(`^/score/(post|link)/(${ID})/(${ID})$`);
 
-export const scoreUrl = (kind: 'post' | 'link', userId: string, itemId: string) =>
-	`https://fetcher.internal/score/${kind}/${userId}/${itemId}`;
+/** Side-by-side scores per cron tick: one item for each test model. */
+export const MAX_SHADOW_PER_RUN = 4;
+
+/** `model` names a side-by-side test model; without it, the live scorer runs. */
+export const scoreUrl = (kind: 'post' | 'link', userId: string, itemId: string, model?: string) =>
+	`https://fetcher.internal/score/${kind}/${userId}/${itemId}${
+		model ? `?model=${encodeURIComponent(model)}` : ''
+	}`;
 
 /** The item from a POST /score/:kind/:userId/:itemId request, or null. */
 export function matchScore(
 	request: Request
-): { kind: 'post' | 'link'; userId: string; itemId: string } | null {
+): { kind: 'post' | 'link'; userId: string; itemId: string; model?: string } | null {
 	if (request.method !== 'POST') return null;
-	const m = new URL(request.url).pathname.match(SCORE_PATH);
-	return m ? { kind: m[1] as 'post' | 'link', userId: m[2], itemId: m[3] } : null;
+	const url = new URL(request.url);
+	const m = url.pathname.match(SCORE_PATH);
+	if (!m) return null;
+	const model = url.searchParams.get('model');
+	return {
+		kind: m[1] as 'post' | 'link',
+		userId: m[2],
+		itemId: m[3],
+		...(model ? { model } : {})
+	};
 }
 
 /** Users whose items are categorized per cron tick (Slice 12d); each is one subrequest. */

@@ -128,15 +128,15 @@ describe('decide', () => {
 
 describe('costs', () => {
 	it('prices tokens at the model rate, rounded up', () => {
-		expect(estimateNeurons('clef-flash', 1_000_000)).toBe(8182);
-		expect(estimateNeurons('clef-flash', 3000)).toBe(25);
+		expect(estimateNeurons('clef-flash', 1_000_000)).toBe(3455);
+		expect(estimateNeurons('clef-flash', 3000)).toBe(11);
 		expect(estimateNeurons('clef', 3000)).toBe(66);
 	});
 
 	it('estimates a call from the request size', () => {
 		const { tokens, neurons } = estimateCall('clef-flash', 'x'.repeat(12_000), questions);
 		expect(tokens).toBeGreaterThan(3000);
-		expect(neurons).toBeGreaterThan(24);
+		expect(neurons).toBeGreaterThan(10);
 	});
 });
 

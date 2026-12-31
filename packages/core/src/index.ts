@@ -55,9 +55,13 @@ export { dailyCap, reserveNeurons, settleNeurons, usageDay } from './ai/usage';
 export { feedOpenRates, loadProfile, type Profile } from './ai/profile';
 export { formatState, QUESTIONS, type ItemForModel } from './ai/state';
 export {
+	loadItem,
+	savePrediction,
+	saveFailure,
 	scoreCandidates,
 	scoreItem,
 	SCORE_MODEL,
+	type PredictionKey,
 	type ScoreCandidate,
 	type ScoreResult
 } from './ai/score';
@@ -87,10 +91,30 @@ export {
 export { DEFAULT_TEXT_MODEL, generateJson, textNeurons } from './ai/text';
 export { stubAi } from './ai/stub';
 export {
+	cosine,
+	formatStateV2,
+	isShadowModel,
+	loadProfileV2,
+	scoreShadow,
+	SHADOW_MODELS,
+	similarityScore,
+	type ClaudeScorer,
+	type ProfileV2,
+	type SaverRecord,
+	type ShadowModel,
+	type ShadowOptions,
+	type ShadowResult
+} from './ai/shadow';
+export {
 	KEEP_CANDIDATE,
 	compareLikely,
+	compareRankings,
+	modelComparison,
+	pairwiseWin,
 	predictionsFor,
 	scorecard,
+	type ModelRanking,
+	type RankingRow,
 	type Bucket,
 	type Scorecard,
 	type Scores
@@ -132,3 +156,16 @@ export {
 	setHighlightNote,
 	type HighlightInput
 } from './highlights';
+export {
+	MAX_VIEWS_PER_REPORT,
+	parseViewReport,
+	passedOver,
+	pruneViews,
+	recordViews,
+	VIEW_KEEP_DAYS,
+	viewCounts,
+	type ViewCounts,
+	type ViewKind,
+	type ViewRef,
+	type ViewReport
+} from './views';

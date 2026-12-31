@@ -13,6 +13,7 @@
 		"deploy": "wrangler deploy"
 	},
 	"dependencies": {
+		"@anthropic-ai/sdk": "^1.25.0",
 		"@reading-list/core": "workspace:*",
 		"drizzle-orm": "^0.45.3"
 	},

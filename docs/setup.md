@@ -127,8 +127,14 @@ app refuses every request with a 500.
    before the web app whenever both change.
 
    Since Slice 12 the fetcher also binds Workers AI (`AI`), with the app's own
-   daily cap in the `AI_DAILY_NEURONS` variable (default 2,000 of the 10,000 free
-   neurons a day). Usage shows under AI → Workers AI in the dashboard.
+   daily cap in the `AI_DAILY_NEURONS` variable (9,000 of the 10,000 free
+   neurons a day, which leaves room for the side-by-side scoring test). Usage
+   shows under AI → Workers AI in the dashboard.
+
+   The scoring test can also try Claude Haiku 5.5. It stays off until you give
+   the fetcher an Anthropic API key:
+   `pnpm --filter fetcher exec wrangler secret put ANTHROPIC_API_KEY`.
+   `CLAUDE_DAILY_CALLS` (default 150) caps it at roughly 4 cents a day.
    `AI_TEXT_MODEL` is the Workers AI text model behind Settings → Categories →
    Suggest; if Cloudflare retires it, set another instruct model there and redeploy.
 

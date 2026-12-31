@@ -15,6 +15,8 @@ export interface SaveLinkInput {
 	url: string;
 	note?: string | null;
 	tags?: string | string[] | null;
+	/** The API token saving it (an agent or the Shortcut); recorded on a new link only. */
+	savedBy?: string | null;
 }
 
 const hostOf = (url: string) => new URL(url).hostname.replace(/^www\./, '');
@@ -87,9 +89,15 @@ export async function saveLink(
 	const linkId = existing?.id ?? ulid();
 	const writeLink = existing
 		? db.update(links).set(fields).where(eq(links.id, linkId))
-		: db
-				.insert(links)
-				.values({ id: linkId, userId, canonicalUrl, source: 'manual', savedAt: now, ...fields });
+		: db.insert(links).values({
+				id: linkId,
+				userId,
+				canonicalUrl,
+				source: 'manual',
+				savedAt: now,
+				savedBy: input.savedBy ?? null,
+				...fields
+			});
 
 	if (tagNames.length === 0) {
 		await writeLink;
