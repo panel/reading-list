@@ -71,6 +71,13 @@
 	});
 
 	const pct = (n: number) => `${Math.round(n * 100)}%`;
+	const modelLabel: Record<string, string> = {
+		'clef-flash': 'clef-flash (live)',
+		'clef-flash-v2': 'clef-flash, new prompt',
+		'clef-v2': 'clef, new prompt',
+		'haiku-5.5-v2': 'Claude Haiku 5.5, new prompt',
+		'bge-m3-sim': 'Similarity to your stars and notes'
+	};
 	const filled = (buckets: Bucket[]) => buckets.filter((b) => b.items > 0);
 
 	const scopeLabels = (scopes: string) =>
@@ -268,6 +275,48 @@
 					</tbody>
 				</table>
 			{/each}
+		{/if}
+	</section>
+
+	<section class="flex flex-col gap-3" aria-labelledby="models-heading">
+		<div class="border-b-2 border-ink pb-3">
+			<h2 id="models-heading" class="kicker text-ink-2">Scoring test</h2>
+		</div>
+		<p class="text-[1.0625rem] leading-[1.55]">
+			Other models quietly score the same items, so you can see which ranks what you open best. Only
+			items you opened or cleared count, compared on the ones every model scored. The live order
+			doesn’t change.
+		</p>
+		{#if !data.comparison[0]?.items}
+			<p class="font-ui text-[0.9375rem] text-ink-3">
+				Nothing to compare yet: it fills in as the test models score new items and you open or clear
+				them.
+			</p>
+		{:else}
+			<table class="w-full font-ui text-[0.9375rem]">
+				<thead>
+					<tr class="text-left text-[0.8125rem] text-ink-3">
+						<th class="py-1 font-normal">Model</th>
+						<th class="py-1 text-right font-normal">Daily top 10 opened</th>
+						<th class="py-1 text-right font-normal">Opened ranked above cleared</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each data.comparison as m (m.model)}
+						<tr class="border-t border-rule">
+							<td class="py-1.5">{modelLabel[m.model] ?? m.model}</td>
+							<td class="py-1.5 text-right tabular-nums">{m.top10 === null ? '–' : pct(m.top10)}</td
+							>
+							<td class="py-1.5 text-right tabular-nums"
+								>{m.pairwise === null ? '–' : pct(m.pairwise)}</td
+							>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+			<p class="font-ui text-[0.8125rem] text-ink-3">
+				{data.comparison[0].items} items so far. 50% in the last column is a coin toss.
+			</p>
 		{/if}
 	</section>
 

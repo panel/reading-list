@@ -144,3 +144,135 @@ export async function scorecard(db: Db, userId: string, model = SCORE_MODEL): Pr
 		}))
 	);
 }
+
+export interface RankingRow {
+	model: string;
+	/** `kind:id` of the item. */
+	item: string;
+	/** Arrival day (YYYY-MM-DD), for the top-10 count. */
+	day: string;
+	score: number;
+	/** Opened or starred. */
+	hit: boolean;
+}
+
+export interface ModelRanking {
+	model: string;
+	/** Items every compared model scored, whose fate is known. */
+	items: number;
+	/** Of each day's ten highest-scored items, the share you opened or starred. */
+	top10: number | null;
+	/** How often an opened item outranked a cleared one (0.5 is a coin toss). */
+	pairwise: number | null;
+}
+
+/** Share of (hit, miss) pairs where the hit scored higher; ties count half. */
+export function pairwiseWin(pairs: { score: number; hit: boolean }[]): number | null {
+	const hits = pairs.filter((p) => p.hit).length;
+	const misses = pairs.length - hits;
+	if (!hits || !misses) return null;
+	// Rank-sum (Mann-Whitney U) with average ranks for ties.
+	const sorted = [...pairs].sort((a, b) => a.score - b.score);
+	let rankSum = 0;
+	for (let i = 0; i < sorted.length;) {
+		let j = i;
+		while (j + 1 < sorted.length && sorted[j + 1].score === sorted[i].score) j++;
+		const avg = (i + j + 2) / 2;
+		for (let k = i; k <= j; k++) if (sorted[k].hit) rankSum += avg;
+		i = j + 1;
+	}
+	return (rankSum - (hits * (hits + 1)) / 2) / (hits * misses);
+}
+
+/**
+ * Compares models on the items all of them scored: the top-10 hit rate per
+ * arrival day and the pairwise win rate. Pure, for testing.
+ */
+export function compareRankings(rows: RankingRow[], models: string[]): ModelRanking[] {
+	const byItem = new Map<string, Map<string, RankingRow>>();
+	for (const r of rows) {
+		if (!models.includes(r.model)) continue;
+		const m = byItem.get(r.item) ?? new Map<string, RankingRow>();
+		m.set(r.model, r);
+		byItem.set(r.item, m);
+	}
+	const common = [...byItem.values()].filter((m) => models.every((model) => m.has(model)));
+	return models.map((model) => {
+		const scored = common.map((m) => m.get(model)!);
+		const days = new Map<string, RankingRow[]>();
+		for (const r of scored) days.set(r.day, [...(days.get(r.day) ?? []), r]);
+		let taken = 0;
+		let hits = 0;
+		for (const dayRows of days.values()) {
+			const top = [...dayRows].sort((a, b) => b.score - a.score).slice(0, 10);
+			taken += top.length;
+			hits += top.filter((r) => r.hit).length;
+		}
+		return {
+			model,
+			items: scored.length,
+			top10: taken ? hits / taken : null,
+			pairwise: pairwiseWin(scored)
+		};
+	});
+}
+
+/**
+ * The side-by-side test's scoreboard: every model's p_open on the items they
+ * all scored, judged against what you did. Only items you opened or cleared
+ * count, so posts you never saw (or a day you didn't open the app) leave no
+ * mark; "Mark all read" doesn't count as clearing.
+ */
+export async function modelComparison(
+	db: Db,
+	userId: string,
+	models: string[]
+): Promise<ModelRanking[]> {
+	const rows = await db.all<{
+		model: string;
+		item_kind: string;
+		item_id: string;
+		created_at: number;
+		p_open: number;
+		hit: number;
+	}>(sql`
+		select p.model, p.item_kind, p.item_id, p.created_at, p.p_open,
+			case when p.item_kind = 'post'
+				then coalesce(es.opened_at, eh.opened_at) is not null
+					or exists (select 1 from links k where k.user_id = p.user_id
+						and k.source_entry_id = p.item_id and k.is_reference = 1)
+				else l.opened_at is not null or coalesce(l.is_reference, 0) = 1 end as hit
+		from predictions p
+		left join entry_state es on p.item_kind = 'post'
+			and es.user_id = p.user_id and es.entry_id = p.item_id
+		left join entry_history eh on p.item_kind = 'post'
+			and eh.user_id = p.user_id and eh.entry_id = p.item_id
+		left join links l on p.item_kind = 'link' and l.id = p.item_id and l.user_id = p.user_id
+		where p.user_id = ${userId} and p.error is null and p.p_open is not null
+			and p.model in (${sql.join(
+				models.map((m) => sql`${m}`),
+				sql`, `
+			)})
+			and case when p.item_kind = 'post'
+				then coalesce(es.opened_at, eh.opened_at, es.dismissed_at, eh.dismissed_at) is not null
+				else l.opened_at is not null or l.status = 'archived' end`);
+	// Arrival day: when the live model first scored it (the earliest prediction).
+	const first = new Map<string, number>();
+	for (const r of rows) {
+		const key = `${r.item_kind}:${r.item_id}`;
+		first.set(key, Math.min(first.get(key) ?? Infinity, Number(r.created_at)));
+	}
+	return compareRankings(
+		rows.map((r) => {
+			const item = `${r.item_kind}:${r.item_id}`;
+			return {
+				model: r.model,
+				item,
+				day: new Date(first.get(item)!).toISOString().slice(0, 10),
+				score: Number(r.p_open),
+				hit: Boolean(r.hit)
+			};
+		}),
+		models
+	);
+}

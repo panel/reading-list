@@ -749,6 +749,30 @@ hand.
 - **Likely reads** ranks by the chance shown on each row, highest first, with no freshness
   decay.
 
+### Bangers and skips (version 1)
+Design doc: https://claude.ai/artifact/49c5fQkFGZGfGFZxTAEpEx (private to the owner).
+- **Skip-past signal:** the inbox reports which rows were at least half on screen for a
+  second (`seen`) and which seen rows sat above one you opened, finished or starred that
+  day (`passed`), to `/inbox/views` (`lib/views.ts`, sent with `sendBeacon`). Stored once
+  per item per visit in `item_views` (no FK, kept 180 days); `visits` records the days you
+  opened the inbox. Nothing counts that wasn't on screen, so days away and buried items
+  leave no mark, and a pass on something you later open is ignored.
+- **Who saved it:** `links.saved_by` holds the API token that first saved a link
+  (backfilled from the activity log). Agent saves show "Shared via <agent>"; the iPhone
+  Shortcut preset (`links:write` only) counts as you.
+- **Don't miss:** above the inbox, up to three unread items predicted likely to be starred
+  (`p_keep` ≥ 0.35), at least two days in the inbox, passed over fewer than two visits and
+  seen on fewer than five (so it rotates). "Not for me" is Done.
+- **Scoring test:** clef-flash and clef with a v2 prompt (who saved it, your notes,
+  highlights and shares, what you passed), Claude Haiku 5.5 with the same prompt (only
+  with the `ANTHROPIC_API_KEY` secret), and bge-m3 similarity to what you starred or
+  reacted to. Each scores one item per tick under its own `predictions.model`; Settings →
+  Scoring test compares the daily top-10 open rate and how often an opened item outranked
+  a cleared one, on items every model scored. The live order is unchanged.
+- **Cost fix:** clef-flash is 3,455 neurons per million tokens now (was 8,182), and the
+  daily cap is 9,000 neurons.
+- **Not yet:** quiet archiving and skip-aware ranking wait for a few weeks of passes.
+
 ### Later / optional slices (pick by appetite)
 - **Snapshot images:** copy starred links' images to R2 so dead images don't break
   the library (Slice 11 keeps text only).

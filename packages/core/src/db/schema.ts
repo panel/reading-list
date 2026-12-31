@@ -71,6 +71,9 @@ export const links = sqliteTable(
 		// Copying its URL (palette, Copy link): the clearest sign it's used as a reference.
 		citedAt: timestamp('cited_at'),
 		citeCount: integer('cite_count').notNull().default(0),
+		// The API token that first saved it (an agent or the Shortcut), or null when
+		// saved in the app. No FK, so a revoked token's saves still say who made them.
+		savedBy: text('saved_by'),
 		updatedAt: timestampNow('updated_at')
 	},
 	(t) => [
@@ -492,3 +495,48 @@ export type Prediction = typeof predictions.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type ReadingPlace = typeof readingPlaces.$inferSelect;
 export type Highlight = typeof highlights.$inferSelect;
+
+/**
+ * Days the user opened the inbox. Waits that judge an item (the Don't-miss
+ * shelf, how often something was passed over) count these visits, not calendar
+ * days, so time away never counts against anything. `day` is the browser's
+ * local date (YYYY-MM-DD).
+ */
+export const visits = sqliteTable(
+	'visits',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		day: text('day').notNull(),
+		// The most rows seen on screen in one sitting that day.
+		rowsSeen: integer('rows_seen').notNull().default(0),
+		createdAt: timestampNow('created_at')
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.day] })]
+);
+
+/**
+ * An inbox row that was on screen during a visit, at most one row per item per
+ * day. `passed` means you acted on a row below it that day (opened, Done or
+ * starred) and left this one alone: the skip-past signal. No FK on the item, so
+ * the history outlives the nightly prune (rows older than 180 days are dropped).
+ */
+export const itemViews = sqliteTable(
+	'item_views',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		itemKind: text('item_kind', { enum: ['post', 'link'] }).notNull(),
+		itemId: text('item_id').notNull(),
+		day: text('day').notNull(),
+		passed: integer('passed', { mode: 'boolean' }).notNull().default(false),
+		createdAt: timestampNow('created_at')
+	},
+	(t) => [
+		primaryKey({ columns: [t.userId, t.itemKind, t.itemId, t.day] }),
+		index('item_views_user_day').on(t.userId, t.day),
+		check('item_views_item_kind', sql`${t.itemKind} IN ('post', 'link')`)
+	]
+);

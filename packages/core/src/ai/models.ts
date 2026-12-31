@@ -4,7 +4,9 @@
  * tokens; decision models don't bill output.
  */
 export const DECISION_MODELS = {
-	'clef-flash': { id: '@cf/cloudflare/clef-flash', neuronsPerMTokens: 8182 },
+	// Cloudflare lowered clef-flash from 8,182 to 3,455 neurons per million input
+	// tokens (pricing page, read Dec 30, 2026).
+	'clef-flash': { id: '@cf/cloudflare/clef-flash', neuronsPerMTokens: 3455 },
 	clef: { id: '@cf/cloudflare/clef', neuronsPerMTokens: 21818 }
 } as const;
 

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { prunePlaces } from '../places';
+import { pruneViews } from '../views';
 
 export interface PruneOptions {
 	/** Only posts older than this are removed. */
@@ -22,7 +23,7 @@ export interface PruneOptions {
  * Slice 12's record of what was read and what was skipped outlives the posts.
  * Saved links are separate rows and are never touched, and neither are posts
  * you're partway through (a reading place), until the place is forgotten, or
- * posts you highlighted.
+ * posts you highlighted. Inbox views older than 180 days go too.
  */
 export async function pruneEntries(
 	db: Db,
@@ -30,6 +31,7 @@ export async function pruneEntries(
 ) {
 	const cutoff = now.getTime() - olderThanDays * 24 * 60 * 60 * 1000;
 	const places = await prunePlaces(db, now);
+	const views = await pruneViews(db, now);
 	const doomed = sql`
 		select c.id from (
 			select fe.id,
@@ -65,5 +67,5 @@ export async function pruneEntries(
 		delete from feeds
 		where not exists (select 1 from subscriptions s where s.feed_id = feeds.id)
 		returning id`);
-	return { entries: entries.length, feeds: feeds.length, places };
+	return { entries: entries.length, feeds: feeds.length, places, views };
 }

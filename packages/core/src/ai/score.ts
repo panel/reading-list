@@ -43,7 +43,7 @@ export interface ScoreCandidate {
 export async function scoreCandidates(
 	db: Db,
 	limit: number,
-	{ model = SCORE_MODEL, now = Date.now() }: { model?: DecisionModel; now?: number } = {}
+	{ model = SCORE_MODEL, now = Date.now() }: { model?: string; now?: number } = {}
 ): Promise<ScoreCandidate[]> {
 	const unscored = (kind: 'post' | 'link', userId: unknown, itemId: unknown) => sql`
 		not exists (
@@ -78,7 +78,7 @@ export async function scoreCandidates(
 }
 
 /** The item as the model sees it, or null if it's gone. */
-async function loadItem(db: Db, c: ScoreCandidate): Promise<ItemForModel | null> {
+export async function loadItem(db: Db, c: ScoreCandidate): Promise<ItemForModel | null> {
 	if (c.kind === 'post') {
 		const [row] = await db
 			.select({
@@ -159,35 +159,77 @@ export async function scoreItem(
 		console.log(
 			JSON.stringify({ scored: c, pOpen, pKeep, raw: JSON.stringify(raw).slice(0, 2000) })
 		);
-		const values = {
-			...key,
+		await savePrediction(db, key, {
 			pOpen,
 			pKeep,
 			answers: JSON.stringify(answers),
 			inputTokens: inputTokens ?? estimate.tokens,
 			neurons,
-			error: pOpen === null && pKeep === null ? 'No answers could be read' : null,
-			updatedAt: now
-		};
-		await db
-			.insert(predictions)
-			.values({ ...values, attempts: 1 })
-			.onConflictDoUpdate({
-				target: [predictions.userId, predictions.itemKind, predictions.itemId, predictions.model],
-				set: { ...values, attempts: sql`${predictions.attempts} + 1` }
-			});
+			now
+		});
 		return { status: 'scored', pOpen, pKeep, neurons };
 	} catch (err) {
 		// A call that failed isn't billed: give the reservation back.
 		await settleNeurons(db, estimate.neurons, 0, now);
 		const error = err instanceof Error ? err.message : String(err);
-		await db
-			.insert(predictions)
-			.values({ ...key, error, attempts: 1, updatedAt: now })
-			.onConflictDoUpdate({
-				target: [predictions.userId, predictions.itemKind, predictions.itemId, predictions.model],
-				set: { error, attempts: sql`${predictions.attempts} + 1`, updatedAt: now }
-			});
+		await saveFailure(db, key, error, now);
 		return { status: 'failed', error };
 	}
+}
+
+export interface PredictionKey {
+	userId: string;
+	itemKind: 'post' | 'link';
+	itemId: string;
+	model: string;
+}
+
+/** Records a prediction (an error when neither chance could be read). */
+export async function savePrediction(
+	db: Db,
+	key: PredictionKey,
+	{
+		pOpen,
+		pKeep,
+		answers,
+		inputTokens,
+		neurons,
+		now
+	}: {
+		pOpen: number | null;
+		pKeep: number | null;
+		answers: string | null;
+		inputTokens: number | null;
+		neurons: number | null;
+		now: Date;
+	}
+) {
+	const values = {
+		...key,
+		pOpen,
+		pKeep,
+		answers,
+		inputTokens,
+		neurons,
+		error: pOpen === null && pKeep === null ? 'No answers could be read' : null,
+		updatedAt: now
+	};
+	await db
+		.insert(predictions)
+		.values({ ...values, attempts: 1 })
+		.onConflictDoUpdate({
+			target: [predictions.userId, predictions.itemKind, predictions.itemId, predictions.model],
+			set: { ...values, attempts: sql`${predictions.attempts} + 1` }
+		});
+}
+
+/** Records a failed try, retried later (up to MAX_ATTEMPTS). */
+export async function saveFailure(db: Db, key: PredictionKey, error: string, now: Date) {
+	await db
+		.insert(predictions)
+		.values({ ...key, error, attempts: 1, updatedAt: now })
+		.onConflictDoUpdate({
+			target: [predictions.userId, predictions.itemKind, predictions.itemId, predictions.model],
+			set: { error, attempts: sql`${predictions.attempts} + 1`, updatedAt: now }
+		});
 }
